@@ -1,4 +1,172 @@
-<!doctype html><meta charset=utf-8><title>TRIBE • First Flame</title><style>
-body{margin:0;background:#14201e;color:#fff5dc;font:15px Georgia;overflow:hidden}canvas{display:block;touch-action:none}header,footer{position:fixed;left:0;right:0;display:flex;align-items:center;gap:24px;padding:24px 3%;pointer-events:none;text-shadow:0 2px 4px #111}header{background:linear-gradient(#0b191bd9,transparent);padding-bottom:64px}b{letter-spacing:7px;font-size:26px}small,button{font: bold 11px Arial;letter-spacing:2px;text-transform:uppercase}button{cursor:pointer;border:1px solid #ffedc17a;background:#162323ac;border-radius:30px;padding:12px;color:inherit;pointer-events:auto}button:hover{background:#75462a}footer{bottom:0;background:linear-gradient(transparent,#091412e8);padding-top:70px}#goal{font-size:clamp(17px,2vw,26px);margin-top:6px}small{color:#ffdc92}.right{margin-left:auto}#help{line-height:1.65;text-align:right;color:#edeadf}@media(max-width:760px){#help,.hide{display:none}header,footer{gap:8px}b{font-size:18px}button{font-size:10px;letter-spacing:1px}}
-</style><header><b>TRIBE</b><small class=hide>01 &nbsp; / &nbsp; First Flame</small><span class=right id=count></span><button id=sky>Sunset</button><button id=reset>Restart</button></header>
-<footer><div><small id=stage></small><div id=goal></div></div><button id=act>Gather</button><div class=right id=help>Click to walk · Drag to orbit · Scroll to zoom<br>Click a golden diamond to gather wood</div></footer>
+<!doctype html><meta charset="utf-8" /><title>TRIBE • First Flame</title
+><style>
+  body {
+    margin: 0;
+    background: #14201e;
+    color: #fff5dc;
+    font: 15px Georgia;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    touch-action: none;
+  }
+  header,
+  footer {
+    position: fixed;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    padding: 24px 3%;
+    pointer-events: none;
+    text-shadow: 0 2px 4px #111;
+  }
+  header {
+    background: linear-gradient(#0b191bd9, transparent);
+    padding-bottom: 64px;
+  }
+  b {
+    letter-spacing: 7px;
+    font-size: 26px;
+  }
+  small,
+  button {
+    font: bold 11px Arial;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+  button {
+    cursor: pointer;
+    border: 1px solid #ffedc17a;
+    background: #162323ac;
+    border-radius: 30px;
+    padding: 12px;
+    color: inherit;
+    pointer-events: auto;
+  }
+  button:hover {
+    background: #75462a;
+  }
+  footer {
+    bottom: 0;
+    background: linear-gradient(transparent, #091412e8);
+    padding-top: 70px;
+  }
+  #goal {
+    font-size: clamp(17px, 2vw, 26px);
+    margin-top: 6px;
+  }
+  small {
+    color: #ffdc92;
+  }
+  .right {
+    margin-left: auto;
+  }
+  #help {
+    line-height: 1.65;
+    text-align: right;
+    color: #edeadf;
+  }
+  @media (max-width: 760px) {
+    #help,
+    .hide {
+      display: none;
+    }
+    header,
+    footer {
+      gap: 8px;
+    }
+    b {
+      font-size: 18px;
+    }
+    button {
+      font-size: 10px;
+      letter-spacing: 1px;
+    }
+  }
+
+  #drag {
+    display: none;
+    position: fixed;
+    pointer-events: none;
+    border: 1px solid #fce2a1;
+    background: #ffdf8430;
+    z-index: 3;
+  }
+  button:disabled {
+    opacity: 0.58;
+    cursor: default;
+  }
+  .camp footer {
+    gap: 10px;
+    flex-wrap: wrap;
+    background: linear-gradient(transparent, #0b1819ee 64%);
+    padding-top: 55px;
+  }
+  .camp #goal {
+    font-size: 19px;
+  }
+  #jobs {
+    position: absolute;
+    bottom: 82px;
+    white-space: pre;
+    font: 13px Arial;
+    color: #ffe2a2;
+    padding: 7px 12px;
+    border-radius: 5px;
+    background: #101e1fbb;
+  }
+  #build:not(:disabled) {
+    background: #efb667;
+    color: #251809;
+    text-shadow: none;
+  }
+  @media (max-width: 1100px) {
+    .camp #help {
+      display: none;
+    }
+  }
+  @media (max-width: 740px) {
+    .camp footer > div:first-child {
+      width: 100%;
+    }
+    #jobs {
+      bottom: 124px;
+    }
+    .camp header {
+      flex-wrap: wrap;
+    }
+    .camp #count {
+      font-size: 13px;
+    }
+    .camp footer {
+      gap: 4px;
+    }
+    .camp button {
+      padding: 9px 7px;
+      font-size: 9px;
+    }
+  }
+</style>
+<div id="drag"></div>
+<header>
+  <b>TRIBE</b
+  ><small class="hide" id="chapter">01 &nbsp; / &nbsp; First Flame</small
+  ><span class="right" id="count"></span><button id="sky">Sunset</button
+  ><button id="reset">Restart</button>
+</header>
+<footer>
+  <div>
+    <small id="stage"></small>
+    <div id="goal"></div>
+  </div>
+  <span hidden id="jobs"></span><button hidden id="all"></button
+  ><button id="act">Gather</button><button hidden id="stop">Stop</button
+  ><button hidden id="build"></button>
+  <div class="right" id="help">
+    Click to walk · Drag to orbit · Scroll to zoom<br />Click a golden diamond
+    to gather wood
+  </div>
+</footer>

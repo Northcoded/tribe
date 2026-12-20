@@ -369,6 +369,10 @@ for (let [x, z] of [
   [3.4, 4],
   [-1.3, 3.6],
   [6, 1],
+  [1, -5.5],
+  [6, -4],
+  [0, 5],
+  [5.8, 3.5],
 ]) {
   let g = new T.Group()
   g.position.set(x, H(x, z), z)
@@ -403,9 +407,500 @@ for (let [x, z] of [
   mark.material.emissive.set(0xffa421)
   logs.push({ g, mark, x, z })
 }
+// Settlement orders begin only once both villagers are at the fire.
+const circle = (radius, color) => {
+  const m = new T.Mesh(
+    new T.RingGeometry(radius - 0.045, radius, 48),
+    new T.MeshBasicMaterial({
+      color,
+      side: T.DoubleSide,
+      depthTest: false,
+      transparent: true,
+      opacity: 0.88,
+    }),
+  )
+  m.rotation.x = -Math.PI / 2
+  m.renderOrder = 3
+  m.visible = false
+  scene.add(m)
+  return m
+}
+const workers = [man, friend].map((g, i) => ({
+  g,
+  i,
+  selected: true,
+  ring: circle(0.55, 0xffdc84),
+  job: 'Idle',
+  auto: false,
+  pile: null,
+  dest: null,
+  delay: 0,
+}))
+const huts = [],
+  stock = [],
+  guide = circle(1.55, 0x94ffae)
+let placing = false,
+  project = null,
+  preview = null,
+  hover = null,
+  notice = '',
+  until = 0
+const gap = (a, b) => hypot(a.x - b.x, a.z - b.z)
+const selected = () => workers.filter((w) => w.selected)
+const available = () => logs.filter((p) => p.g.visible && !p.owner)
+const bank = (p) => abs(p.z) < 6.9 && p.x < 7.5 && p.x > river(p.z) + 2.82
+function message(s) {
+  notice = s
+  until = t + 2
+  campUI()
+}
+let lastUI = ''
+function campUI() {
+  const state = [
+    wood,
+    placing,
+    huts.length,
+    Math.floor((project?.progress || 0) * 100),
+    available().length,
+    t < until ? notice : '',
+    ...workers.map((w) => [w.selected, w.job, w.auto].join()),
+  ].join('|')
+  if (state === lastUI) return
+  lastUI = state
+  const group = selected(),
+    n = group.length
+  $('count').textContent =
+    '2 people  ·  ' + wood + ' wood  ·  ' + huts.length + ' / 2 huts'
+  $('stage').textContent = placing
+    ? 'Choose a site'
+    : project
+      ? 'Construction  ·  ' + Math.floor(project.progress * 100) + '%'
+      : huts.length === 2
+        ? 'Settlement complete'
+        : huts.length
+          ? 'A home for each villager'
+          : 'First settlement'
+  $('goal').textContent =
+    t < until
+      ? notice
+      : placing
+        ? 'Place on green ground'
+        : project
+          ? 'Raising the thatch'
+          : huts.length === 2
+            ? 'Two homes by the fire'
+            : wood >= 3
+              ? !n
+                ? 'Select a villager'
+                : group.some((w) => ['Idle', 'Moving'].includes(w.job))
+                  ? 'Place a thatched shelter'
+                  : 'Wait for an idle builder'
+              : 'Gather wood for a shelter'
+  $('act').textContent = 'Gather'
+  $('act').disabled =
+    !n ||
+    placing ||
+    !available().length ||
+    group.every((w) => w.auto || w.job === 'Building')
+  $('build').disabled =
+    !placing &&
+    (wood < 3 ||
+      !!project ||
+      !n ||
+      !group.some((w) => w.job === 'Idle' || w.job === 'Moving'))
+  $('build').textContent = placing ? 'Cancel' : 'Hut · 3 wood'
+  $('stop').disabled = !group.some(
+    (w) => w.auto || ['Moving', 'Gathering'].includes(w.job),
+  )
+  $('all').textContent = n + ' selected'
+  $('jobs').textContent = workers
+    .map(
+      (w) =>
+        (w.selected ? '◆ ' : '◇ ') + (w.i ? 'River' : 'Ash') + ' · ' + w.job,
+    )
+    .join('     ')
+}
+function settle() {
+  wood = 0
+  target = null
+  sunset(false)
+  controls.mouseButtons.LEFT = null
+  controls.mouseButtons.MIDDLE = T.MOUSE.ROTATE
+  controls.mouseButtons.RIGHT = null
+  $('chapter').textContent = '02   /   River camp'
+  for (const id of ['build', 'stop', 'all', 'jobs']) $(id).hidden = false
+  $('help').innerHTML =
+    'Drag to select · Right-click to order<br>Middle drag to orbit · Space to select both'
+  document.body.classList.add('camp')
+  campUI()
+}
+function release(w) {
+  w.auto = false
+  if (w.job === 'Hauling' || w.job === 'Building') return false
+  if (w.pile) w.pile.owner = null
+  w.job = 'Idle'
+  w.dest = w.pile = null
+  w.delay = 0
+  return true
+}
+function assign(w, p) {
+  if (!p) return
+  p.owner = w
+  w.pile = p
+  w.auto = true
+  w.dest = p
+  w.job = 'Gathering'
+}
+function nearest(w) {
+  return available().sort(
+    (a, b) => gap(w.g.position, a) - gap(w.g.position, b),
+  )[0]
+}
+function gather(p = null) {
+  if (!selected().length) return message('Select a villager first')
+  if (p?.owner) return message('A villager is already collecting that bundle')
+  for (const w of selected()) {
+    if (w.job === 'Hauling') {
+      w.auto = true
+      continue
+    }
+    if (!release(w)) continue
+    assign(w, p || nearest(w))
+    p = null
+  }
+  campUI()
+}
+$('all').onclick = () => {
+  workers.forEach((w) => (w.selected = true))
+  campUI()
+}
+$('stop').onclick = () => {
+  selected().forEach(release)
+  campUI()
+}
+function makeHut() {
+  const g = new T.Group()
+  const add = (geo, c, x, y, z, a, b, d, angle = 0) =>
+    shape(geo, c, x, y, z, a, b, d, angle, 0, g)
+  for (let j = 0; j < 22; j++) {
+    const a = (j * Math.PI) / 11
+    if (cos(a) < 0.89)
+      add(
+        box,
+        j % 2 ? 0x835533 : 0x693f26,
+        sin(a) * 1.08,
+        0.47,
+        cos(a) * 1.08,
+        0.34,
+        1.42,
+        0.34,
+      )
+  }
+  for (let j = 0; j < 4; j++)
+    add(
+      cone,
+      [0x865021, 0xb87b34, 0xd39743, 0xffcc6a][j],
+      0,
+      1.85 + j * 0.235,
+      0,
+      1.62 - j * 0.28,
+      1.78 - j * 0.24,
+      1.62 - j * 0.28,
+    )
+  for (let j of [-1, 1]) {
+    add(box, 0x442718, j * 0.53, 0.65, 1, 0.14, 1.46, 0.16)
+    add(box, 0x5d3c23, j * 0.13, 2.89, 0, 0.1, 0.97, 0.1, j * 0.43)
+  }
+  add(box, 0x492c18, 0, 1.28, 1.05, 1.46, 0.16, 0.16)
+  scene.add(g)
+  return g
+}
+function fits(p) {
+  return (
+    p &&
+    gap(p, { x: 1.65, z: -1 }) > 2.12 &&
+    hypot(p.x, p.z) > 3.33 &&
+    hypot(p.x, p.z) < 6.6 &&
+    p.x > river(p.z) + 4.35 &&
+    huts.every((h) => gap(h, p) > 3.55) &&
+    workers.every((w) => gap(w.g.position, p) > 1.7) &&
+    logs.every((l) => !l.g.visible || gap(l, p) > 2.15)
+  )
+}
+function cancel() {
+  placing = false
+  guide.visible = false
+  if (preview) preview.visible = false
+  hover = null
+  campUI()
+}
+$('build').onclick = () => {
+  if (placing) return cancel()
+  placing = true
+  notice = ''
+  until = 0
+  if (!preview) {
+    preview = makeHut()
+    for (const m of preview.children) {
+      m.material.transparent = true
+      m.material.opacity = 0.48
+      m.castShadow = false
+    }
+  }
+  campUI()
+}
+function showSite(p) {
+  hover = p
+  guide.visible = preview.visible = !!p
+  if (!p) return
+  preview.position.set(p.x, H(p.x, p.z), p.z)
+  guide.position.copy(preview.position)
+  const c = fits(p) ? 0x91ffa6 : 0xff5440
+  guide.material.color.set(c)
+  for (const m of preview.children) m.material.color.set(c)
+}
+function place(p) {
+  const w = selected().find((w) => ['Idle', 'Moving'].includes(w.job))
+  if (!w || wood < 3) return cancel()
+  if (!fits(p)) return message('Leave space around the river, wood and camp')
+  release(w)
+  wood -= 3
+  for (let i = 0; i < 3; i++) stock.pop().visible = false
+  const g = makeHut()
+  g.position.set(p.x, H(p.x, p.z), p.z)
+  g.scale.y = 0.06
+  project = { x: p.x, z: p.z, g, progress: 0 }
+  w.job = 'Building'
+  w.dest = { x: p.x, z: p.z + 1.47 }
+  cancel()
+}
+// Build a small visibility graph around the circular obstacles only when a
+// destination or the set of buildings changes.
+function route(from, to) {
+  const obstacles = [
+    { x: 0, z: 0, r: 1.02 },
+    ...[...huts, project].filter(Boolean).map((h) => ({ ...h, r: 1.33 })),
+  ]
+  function clear(a, b) {
+    const x = b.x - a.x,
+      z = b.z - a.z
+    return obstacles.every((c) => {
+      const f = max(
+        0,
+        min(1, ((c.x - a.x) * x + (c.z - a.z) * z) / (x * x + z * z || 1)),
+      )
+      return hypot(a.x + x * f - c.x, a.z + z * f - c.z) >= c.r - 0.001
+    })
+  }
+  if (clear(from, to)) return []
+  const nodes = [from, to]
+  for (const c of obstacles)
+    for (let i = 0; i < 12; i++) {
+      const angle = (i * Math.PI) / 6,
+        r = c.r * 1.06
+      const p = { x: c.x + r * cos(angle), z: c.z + r * sin(angle) }
+      if (p.x > river(p.z) + 2.83) nodes.push(p)
+    }
+  const dist = nodes.map(() => Infinity),
+    prev = [],
+    done = new Set()
+  dist[0] = 0
+  while (true) {
+    let k = -1
+    for (let i = 0; i < nodes.length; i++)
+      if (!done.has(i) && dist[i] < (k < 0 ? Infinity : dist[k])) k = i
+    if (k < 0) return []
+    if (k === 1) break
+    done.add(k)
+    nodes.forEach((p, i) => {
+      const d = dist[k] + gap(nodes[k], p)
+      if (d < dist[i] && clear(nodes[k], p)) {
+        prev[i] = k
+        dist[i] = d
+      }
+    })
+  }
+  const path = []
+  for (let k = prev[1]; k > 0; k = prev[k]) path.unshift(nodes[k])
+  return path
+}
+function travel(w, dt) {
+  const n = huts.length + Number(!!project)
+  if (w.dest !== w.lastDest || w.obstacles !== n) {
+    w.path = route(w.g.position, w.dest)
+    w.lastDest = w.dest
+    w.obstacles = n
+  }
+  if (!w.path.length) return walk(w.g, w.dest, dt)
+  if (walk(w.g, w.path[0], dt)) w.path.shift()
+  return false
+}
+
+function tickCamp(dt) {
+  if (placing) showSite(hover)
+  for (const w of workers) {
+    const { g, dest } = w
+    let moving = false,
+      bend = 0
+    if (dest) {
+      moving = !travel(w, dt)
+      if (!moving) {
+        if (w.job === 'Gathering') {
+          w.delay += dt
+          bend = sin(w.delay * 4)
+          if (w.delay >= 0.75) {
+            w.delay = 0
+            w.pile.g.visible = false
+            w.pile.owner = null
+            w.pile = null
+            w.job = 'Hauling'
+            g.userData.load.visible = true
+            w.dest = { x: w.i ? -1.35 : 1.35, z: 0.93 }
+          }
+        } else if (w.job === 'Hauling') {
+          g.userData.load.visible = false
+          stock.push(
+            shape(
+              box,
+              0x955526,
+              1.65,
+              0.43 + Math.floor(wood / 3) * 0.24,
+              -1.3 + (wood % 3) * 0.29,
+              1.35,
+              0.22,
+              0.26,
+              0,
+              0,
+              scene,
+            ),
+          )
+          wood++
+          w.dest = null
+          w.job = 'Idle'
+          if (w.auto) assign(w, nearest(w))
+          if (!w.dest) w.auto = false
+        } else if (w.job === 'Building') {
+          g.rotation.y = Math.PI
+          bend = 0.45 + 0.42 * sin(t * 8)
+          project.progress = min(1, project.progress + dt / 4)
+          project.g.scale.y = 0.06 + 0.94 * project.progress
+          if (project.progress >= 1) {
+            huts.push(project)
+            project = null
+            w.job = 'Idle'
+            w.dest = null
+          }
+        } else {
+          w.job = 'Idle'
+          w.dest = null
+        }
+      }
+    }
+    const sit = !w.dest && hypot(g.position.x, g.position.z) < 1.8
+    if (sit) g.rotation.y = Math.atan2(-g.position.x, -g.position.z)
+    pose(g, moving, bend, sit)
+    w.ring.visible = w.selected
+    w.ring.position.copy(g.position)
+    w.ring.position.y += 0.04
+  }
+  campUI()
+}
+function cast(e) {
+  ray.setFromCamera(
+    {
+      x: (e.clientX / innerWidth) * 2 - 1,
+      y: 1 - (e.clientY / innerHeight) * 2,
+    },
+    cam,
+  )
+  return ray.intersectObject(land)[0]?.point
+}
+canvas.oncontextmenu = (e) => e.preventDefault()
+canvas.onpointermove = (e) => {
+  if (!joined) return
+  if (placing) return showSite(cast(e))
+  if (!start || start[2] !== 0 || e.pointerType === 'touch') return
+  let [x, y] = start
+  Object.assign($('drag').style, {
+    display: 'block',
+    left: min(x, e.clientX) + 'px',
+    top: min(y, e.clientY) + 'px',
+    width: abs(x - e.clientX) + 'px',
+    height: abs(y - e.clientY) + 'px',
+  })
+}
+canvas.onpointercancel = () => {
+  start = null
+  $('drag').style.display = 'none'
+}
+function order(e) {
+  const [x, y, b] = start
+  start = null
+  $('drag').style.display = 'none'
+  if (b === 1) return
+  if (placing && hypot(e.clientX - x, e.clientY - y) > 5) return
+  if (placing) return b === 2 ? cancel() : place(cast(e))
+  if (hypot(e.clientX - x, e.clientY - y) > 5) {
+    if (b !== 0 || e.pointerType === 'touch') return
+    for (const w of workers) {
+      const v = w.g.position.clone()
+      v.y += 1
+      v.project(cam)
+      const a = ((v.x + 1) * innerWidth) / 2,
+        c = ((1 - v.y) * innerHeight) / 2
+      w.selected =
+        (a - x) * (a - e.clientX) <= 0 && (c - y) * (c - e.clientY) <= 0
+    }
+    return campUI()
+  }
+  const p = cast(e)
+  const unit = workers.find((w) => ray.intersectObject(w.g).length)
+  if (unit && b === 0) {
+    for (const w of workers)
+      w.selected = e.shiftKey
+        ? unit === w
+          ? !w.selected
+          : w.selected
+        : unit === w
+    return campUI()
+  }
+  const pile = logs.find((l) => l.g.visible && ray.intersectObject(l.g).length)
+  if (pile) return gather(pile)
+  if (
+    !p ||
+    !bank(p) ||
+    hypot(p.x, p.z) < 1.1 ||
+    [...huts, project].some((h) => h && gap(h, p) < 1.4)
+  )
+    return message('Choose open ground in the clearing')
+  if (!selected().length) return message('Select a villager first')
+  selected().forEach((w, i) => {
+    if (!release(w)) return
+    const offset = { x: p.x + (p.x > 6 ? -1 : 1), z: p.z }
+    w.job = 'Moving'
+    w.dest =
+      i &&
+      gap(offset, { x: 0, z: 0 }) > 1.1 &&
+      [...huts, project].every((h) => !h || gap(offset, h) > 1.4)
+        ? offset
+        : { x: p.x, z: p.z }
+  })
+}
+window.onkeydown = (e) => {
+  if (!joined || e.repeat) return
+  if (e.key === 'Escape') cancel()
+  if (e.code === 'Space') {
+    e.preventDefault()
+    $('all').click()
+  }
+  if (e.code === 'KeyB') $('build').click()
+  if (e.code === 'KeyG') $('act').click()
+}
+
 let gathering = 0
 const busy = () => !!(target?.g || target?.delivery || target?.fire)
 function ui() {
+  if (joined) return campUI()
   $('act').disabled = busy()
 
   $('count').textContent = lit
@@ -468,8 +963,8 @@ $('sky').onclick = () => sunset(!dusk)
 $('reset').onclick = () => location.reload()
 const distance = (o) => hypot(o.x - man.position.x, o.z - man.position.z)
 $('act').onclick = () => {
-  if (joined) return location.reload()
-  if (busy()) return
+  if (joined) return gather()
+  if (busy() || lit) return
   target =
     wood === 3
       ? { x: 1.1, z: 0.6, fire: true }
@@ -480,8 +975,13 @@ $('act').onclick = () => {
 }
 let start,
   ray = new T.Raycaster()
-canvas.onpointerdown = (e) => (start = [e.clientX, e.clientY])
+canvas.onpointerdown = (e) => {
+  canvas.setPointerCapture(e.pointerId)
+  start = [e.clientX, e.clientY, e.button]
+}
 canvas.onpointerup = (e) => {
+  if (joined && start) return order(e)
+  if (lit) return
   if (busy() || !start || hypot(e.clientX - start[0], e.clientY - start[1]) > 5)
     return
   ray.setFromCamera(
@@ -597,13 +1097,13 @@ function draw(now) {
   water.material.uniforms.time.value = t
   for (let o of logs) {
     o.mark.position.y = 1 + sin(t * 3 + o.x) * 0.1
-    o.mark.visible = wood < 3
+    o.mark.visible = joined ? !o.owner : wood < 3
   }
 
   time.value = t
   wildlife()
   let walking = false
-  if (target) {
+  if (!joined && target) {
     walking = !walk(man, target, dt)
     if (!walking) {
       if (target.g) {
@@ -644,14 +1144,16 @@ function draw(now) {
   }
   const sitting = lit && !target && hypot(man.position.x, man.position.z) < 1.65
   if (sitting) man.rotation.y = Math.atan2(-man.position.x, -man.position.z)
-  pose(man, walking, sin((gathering / 0.68) * Math.PI), sitting)
+  if (!joined) pose(man, walking, sin((gathering / 0.68) * Math.PI), sitting)
   if (lit) {
     if (!joined && walk(friend, { x: -1.28, z: -0.8 }, dt)) {
       joined = true
+      settle()
       friend.rotation.y = Math.atan2(1.28, 0.8)
       ui()
     }
-    pose(friend, !joined, 0, joined)
+    if (joined) tickCamp(dt)
+    else pose(friend, true, 0, false)
     flame.intensity = 18 + 2 * sin(t * 12) + sin(t * 25)
     sparks.forEach((m, i) => {
       m.visible = true
