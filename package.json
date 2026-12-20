@@ -1,0 +1,7 @@
+{
+  "name":"tribe",
+  "private":true,
+  "scripts":{"build":"node build.mjs"},
+  "dependencies":{"three":"0.175.0"},
+  "devDependencies":{"esbuild":"0.28.2"}
+}
